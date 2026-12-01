@@ -11,7 +11,7 @@
       condition: >-
         event.target_host is defined and
         event.target_host is not none and
-        length(event.target_host) > 0 and
+        event.target_host != "" and
         (event.cve_id is defined or event.qid is defined)
       action:
         run_job_template:
