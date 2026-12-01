@@ -1,0 +1,43 @@
+---
+- name: Remediate Windows updates and verify agent health
+  hosts: all
+  gather_facts: false
+
+  vars:
+    win_update_categories:
+      - CriticalUpdates
+      - SecurityUpdates
+      - UpdateRollups
+    win_update_reboot: true
+    qualys_service_name: "QualysAgent"
+
+  tasks:
+    - name: Search and install applicable Windows updates
+      ansible.windows.win_updates:
+        category_names: "{{ win_update_categories }}"
+        state: installed
+        reboot: "{{ win_update_reboot }}"
+        reboot_timeout: 900
+      register: win_update_result
+
+    - name: Display Windows update summary
+      ansible.builtin.debug:
+        msg:
+          - "Host: {{ inventory_hostname }}"
+          - "Found updates: {{ win_update_result.found_update_count | default(0) }}"
+          - "Installed updates: {{ win_update_result.installed_update_count | default(0) }}"
+          - "Rebooted: {{ win_update_result.rebooted | default(false) }}"
+
+    - name: Ensure Qualys Cloud Agent service is running after patching
+      ansible.windows.win_service:
+        name: "{{ qualys_service_name }}"
+        start_mode: auto
+        state: started
+      register: qualys_svc_state
+
+    - name: Confirm Qualys Cloud Agent service status
+      ansible.builtin.assert:
+        that:
+          - qualys_svc_state.exists | default(false)
+          - qualys_svc_state.state == "running"
+        fail_msg: "QualysAgent service is not running on {{ inventory_hostname }} after remediation."
