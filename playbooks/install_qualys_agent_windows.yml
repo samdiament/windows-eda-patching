@@ -1,0 +1,64 @@
+---
+- name: Install and verify Qualys Cloud Agent on Windows
+  hosts: all
+  gather_facts: false
+
+  vars:
+    qualys_installer_src: "{{ playbook_dir }}/../files/QualysCloudAgent.exe"
+    qualys_installer_dest: 'C:\Windows\Temp\QualysCloudAgent.exe'
+    qualys_service_name: "QualysAgent"
+
+  pre_tasks:
+    - name: Validate required Qualys Cloud Agent variables
+      ansible.builtin.assert:
+        that:
+          - qualys_customer_id | default('') | length > 0
+          - qualys_activation_id | default('') | length > 0
+          - qualys_web_service_uri | default('') | length > 0
+        fail_msg: >-
+          Provide qualys_customer_id, qualys_activation_id, and qualys_web_service_uri
+          via AAP Job Template Extra Variables or Survey.
+
+  tasks:
+    - name: Check if Qualys Cloud Agent service already exists
+      ansible.windows.win_service_info:
+        name: "{{ qualys_service_name }}"
+      register: qualys_svc_info
+
+    - name: Stage and install Qualys Cloud Agent
+      when: not qualys_svc_info.exists
+      block:
+        - name: Stage Qualys Cloud Agent installer to Windows host
+          ansible.windows.win_copy:
+            src: "{{ qualys_installer_src }}"
+            dest: "{{ qualys_installer_dest }}"
+
+        - name: Install Qualys Cloud Agent
+          ansible.windows.win_package:
+            path: "{{ qualys_installer_dest }}"
+            arguments:
+              - "CustomerId={{ qualys_customer_id }}"
+              - "ActivationId={{ qualys_activation_id }}"
+              - "WebServiceUri={{ qualys_web_service_uri }}"
+            state: present
+      always:
+        - name: Remove temporary installer file if present
+          ansible.windows.win_file:
+            path: "{{ qualys_installer_dest }}"
+            state: absent
+
+    - name: Ensure Qualys Cloud Agent service is started and automatic
+      ansible.windows.win_service:
+        name: "{{ qualys_service_name }}"
+        start_mode: auto
+        state: started
+      register: qualys_svc_state
+
+    - name: Display Qualys Cloud Agent service status
+      ansible.builtin.debug:
+        msg:
+          - "Host: {{ inventory_hostname }}"
+          - "Service: {{ qualys_service_name }}"
+          - "Exists: {{ qualys_svc_state.exists | default(false) }}"
+          - "State: {{ qualys_svc_state.state | default('unknown') }}"
+          - "Start Mode: {{ qualys_svc_state.start_mode | default('unknown') }}"
