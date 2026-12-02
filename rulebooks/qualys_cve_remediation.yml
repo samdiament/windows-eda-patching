@@ -8,14 +8,29 @@
 
   rules:
     - name: Remediate Windows host on incoming CVE webhook
-      condition: event.target_host is defined and event.cve_id is defined
+      condition: >-
+        (event.payload.host_ip is defined or event.payload.target_host is defined or event.target_host is defined) and
+        (
+          event.payload.cve_id is defined or
+          event.cve_id is defined or
+          (event.payload.cves is defined and event.payload.cves | length > 0) or
+          (event.payload.kb_ids is defined and event.payload.kb_ids | length > 0) or
+          event.payload.qid is defined or
+          event.qid is defined
+        )
       action:
         run_job_template:
           name: "Windows CVE Remediation"
           organization: "Default"
-          limit: "{{ event.target_host }}"
           job_args:
+            limit: "{{ event.payload.host_ip | default(event.payload.target_host) | default(event.target_host) }}"
             extra_vars:
-              triggered_cve: "{{ event.cve_id }}"
-              triggered_qid: "{{ event.qid | default('N/A') }}"
-              qualys_host_ip: "{{ event.host_ip | default(event.target_host) }}"
+              target_host: "{{ event.payload.host_ip | default(event.payload.target_host) | default(event.target_host) }}"
+              qualys_host_ip: "{{ event.payload.host_ip | default(event.payload.target_host) | default(event.target_host | default('')) }}"
+              windows_os: "{{ event.payload.os | default('') }}"
+              triggered_cve: "{{ event.payload.cve_id | default(event.cve_id) | default((event.payload.cves | first) | default('N/A')) }}"
+              triggered_cves: "{{ event.payload.cves | default([]) }}"
+              triggered_qid: "{{ event.payload.qid | default(event.qid | default('N/A')) }}"
+              kb_id: "{{ event.payload.kb_id | default((event.payload.kb_ids | first) | default('')) }}"
+              kb_ids: "{{ event.payload.kb_ids | default([]) }}"
+              severity: "{{ event.payload.severity | default('') }}"

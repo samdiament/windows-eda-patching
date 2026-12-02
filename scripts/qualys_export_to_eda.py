@@ -4,6 +4,7 @@
 import argparse
 import csv
 import json
+import os
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -53,7 +54,6 @@ def _iter_csv_dicts(path: Path, skip_rows: int = 14) -> list[dict[str, str]]:
     with path.open("r", encoding="utf-8-sig", errors="replace", newline="") as f:
         rows = list(csv.reader(f))
 
-    # Prefer explicit skip_rows if valid, otherwise search for the IP + QID header row
     header_idx: int | None = None
     if 0 <= skip_rows < len(rows):
         candidate = [c.strip().lower() for c in rows[skip_rows]]
@@ -173,12 +173,26 @@ def parse_xml_export(path: Path) -> list[dict[str, Any]]:
     return events
 
 
-def post_event(webhook_url: str, payload: dict[str, Any], timeout: int = 15) -> None:
+def _build_headers(token: str | None, auth_scheme: str) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if token:
+        scheme = auth_scheme.strip()
+        headers["Authorization"] = f"{scheme} {token}".strip() if scheme else token
+    return headers
+
+
+def post_event(
+    webhook_url: str,
+    payload: dict[str, Any],
+    token: str | None = None,
+    auth_scheme: str = "Bearer",
+    timeout: int = 15,
+) -> None:
     data = json.dumps(payload).encode("utf-8")
     req = request.Request(
         webhook_url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers=_build_headers(token, auth_scheme),
         method="POST",
     )
     with request.urlopen(req, timeout=timeout) as resp:
@@ -187,9 +201,19 @@ def post_event(webhook_url: str, payload: dict[str, Any], timeout: int = 15) -> 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Send Qualys Windows export events to EDA webhook.")
+    parser = argparse.ArgumentParser(description="Send Qualys Windows export events to EDA Event Stream.")
     parser.add_argument("--input", required=True, type=Path, help="Path to Qualys .csv or .xml export")
-    parser.add_argument("--webhook-url", required=True, help="EDA webhook endpoint URL")
+    parser.add_argument("--webhook-url", required=True, help="EDA Event Stream /post/ endpoint URL")
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("EDA_EVENT_STREAM_TOKEN"),
+        help="Authentication token (or set EDA_EVENT_STREAM_TOKEN)",
+    )
+    parser.add_argument(
+        "--auth-scheme",
+        default="Bearer",
+        help="Authorization header prefix when --token is set (default: Bearer; use '' for raw token)",
+    )
     parser.add_argument("--min-severity", type=int, default=3, help="Minimum severity to send (default: 3)")
     parser.add_argument("--skip-rows", type=int, default=14, help="Number of CSV header/summary rows to skip (default: 14)")
     parser.add_argument("--state-file", type=Path, default=Path(".qualys_sent_state.json"), help="Deduplication state file")
@@ -238,7 +262,12 @@ def main() -> None:
             continue
 
         try:
-            post_event(args.webhook_url, payload)
+            post_event(
+                args.webhook_url,
+                payload,
+                token=args.token,
+                auth_scheme=args.auth_scheme,
+            )
             seen_keys.add(dedup_key)
             sent_count += 1
         except (error.URLError, RuntimeError) as exc:
