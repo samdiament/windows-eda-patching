@@ -1,0 +1,31 @@
+---
+version: 3
+
+additional_build_files:
+  - src: ansible.cfg
+    dest: configs
+
+images:
+  base_image:
+    name: registry.redhat.io/ansible-automation-platform-26/de-minimal-rhel9:latest
+
+additional_build_steps:
+  prepend_galaxy:
+    - COPY _build/configs/ansible.cfg /home/runner/.ansible.cfg
+    - COPY _build/configs/ansible.cfg /etc/ansible/ansible.cfg
+
+dependencies:
+  galaxy:
+    collections:
+      - name: acme.qualys_eda
+        version: ">=1.0.1"
+  python:
+    - aiohttp
+  system:
+    - pkg-config
+    - systemd-devel
+    - gcc
+    - python3.12-devel
+
+options:
+  package_manager_path: /usr/bin/microdnf

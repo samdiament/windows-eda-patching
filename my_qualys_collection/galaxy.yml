@@ -1,0 +1,15 @@
+---
+namespace: acme
+name: qualys_eda
+version: 1.0.1
+readme: README.md
+authors:
+  - Platform Team
+description: Custom EDA event source for polling Qualys vulnerability detections
+license:
+  - GPL-2.0-or-later
+repository: https://github.com/your-org/windows-eda-patching
+tags:
+  - eda
+  - qualys
+  - windows
