@@ -90,6 +90,7 @@ def parse_csv_export(path: Path, skip_rows: int = 14) -> list[dict[str, Any]]:
         }
 
         host_ip = norm.get("ip") or norm.get("host ip") or norm.get("ip address") or ""
+        host_dns = norm.get("dns") or norm.get("fqdn") or ""
         os_name = norm.get("os") or norm.get("operating system") or ""
         qid_raw = norm.get("qid") or ""
         sev_raw = norm.get("severity") or norm.get("severity level") or ""
@@ -104,6 +105,7 @@ def parse_csv_export(path: Path, skip_rows: int = 14) -> list[dict[str, Any]]:
         events.append(
             {
                 "host_ip": host_ip,
+                "dns": host_dns,
                 "os": os_name,
                 "qid": _parse_int(qid_raw) if qid_raw else None,
                 "kb_id": kbs[0] if kbs else "",
@@ -126,6 +128,7 @@ def parse_xml_export(path: Path) -> list[dict[str, Any]]:
     if hosts:
         for host in hosts:
             host_ip = (host.findtext("IP") or "").strip()
+            host_dns = (host.findtext("DNS") or host.findtext("FQDN") or "").strip()
             os_name = (host.findtext("OS") or "").strip()
             for det in host.findall(".//DETECTION"):
                 qid = _parse_int(det.findtext("QID"))
@@ -137,6 +140,7 @@ def parse_xml_export(path: Path) -> list[dict[str, Any]]:
                 events.append(
                     {
                         "host_ip": host_ip,
+                        "dns": host_dns,
                         "os": os_name,
                         "qid": qid,
                         "kb_id": kbs[0] if kbs else "",
@@ -150,6 +154,7 @@ def parse_xml_export(path: Path) -> list[dict[str, Any]]:
     for item in root.iter():
         if item.tag.upper() in {"VULN", "DETECTION", "HOST_VULN"}:
             host_ip = (item.findtext("IP") or item.findtext("HOST_IP") or "").strip()
+            host_dns = (item.findtext("DNS") or item.findtext("FQDN") or "").strip()
             os_name = (item.findtext("OS") or "").strip()
             qid = _parse_int(item.findtext("QID"))
             sev = _parse_int(item.findtext("SEVERITY"))
@@ -161,6 +166,7 @@ def parse_xml_export(path: Path) -> list[dict[str, Any]]:
                 events.append(
                     {
                         "host_ip": host_ip,
+                        "dns": host_dns,
                         "os": os_name,
                         "qid": qid,
                         "kb_id": kbs[0] if kbs else "",
@@ -205,6 +211,11 @@ def main() -> None:
     parser.add_argument("--input", required=True, type=Path, help="Path to Qualys .csv or .xml export")
     parser.add_argument("--webhook-url", required=True, help="EDA Event Stream /post/ endpoint URL")
     parser.add_argument(
+        "--target-host",
+        default=os.environ.get("EDA_TARGET_HOST"),
+        help="Override target_host in payload (e.g., AWS EC2 Name tag in AAP inventory; defaults to host_ip)",
+    )
+    parser.add_argument(
         "--token",
         default=os.environ.get("EDA_EVENT_STREAM_TOKEN"),
         help="Authentication token (or set EDA_EVENT_STREAM_TOKEN)",
@@ -232,6 +243,8 @@ def main() -> None:
     if args.state_file.exists():
         seen_keys = set(json.loads(args.state_file.read_text(encoding="utf-8")))
 
+    target_host_override = (args.target_host or "").strip()
+
     sent_count = 0
     for rec in records:
         host_ip = (rec.get("host_ip") or "").strip()
@@ -248,7 +261,9 @@ def main() -> None:
             continue
 
         payload = {
+            "target_host": target_host_override or host_ip,
             "host_ip": host_ip,
+            "dns": rec.get("dns", ""),
             "os": os_name,
             "qid": rec.get("qid"),
             "kb_id": rec.get("kb_id", ""),

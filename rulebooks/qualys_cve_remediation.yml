@@ -8,15 +8,15 @@
 
   rules:
     - name: Remediate Windows host on incoming CVE webhook
-      condition: (event.payload.host_ip is defined or event.payload.target_host is defined or event.target_host is defined) and (event.payload.cve_id is defined or event.cve_id is defined or event.payload.cves is defined or event.payload.kb_ids is defined or event.payload.qid is defined or event.qid is defined)
+      condition: (event.payload.target_host is defined or event.payload.host_ip is defined or event.target_host is defined) and (event.payload.cve_id is defined or event.cve_id is defined or event.payload.cves is defined or event.payload.kb_ids is defined or event.payload.qid is defined or event.qid is defined)
       action:
         run_job_template:
           name: "Windows CVE Remediation"
           organization: "Default"
           job_args:
-            limit: "{{ event.payload.host_ip | default(event.payload.target_host) | default(event.target_host) }}"
+            limit: "{{ event.payload.target_host | default(event.payload.host_ip) | default(event.target_host) }}"
             extra_vars:
-              target_host: "{{ event.payload.host_ip | default(event.payload.target_host) | default(event.target_host) }}"
+              target_host: "{{ event.payload.target_host | default(event.payload.host_ip) | default(event.target_host) }}"
               qualys_host_ip: "{{ event.payload.host_ip | default(event.payload.target_host) | default(event.target_host | default('')) }}"
               windows_os: "{{ event.payload.os | default('') }}"
               triggered_cve: "{{ event.payload.cve_id | default(event.cve_id) | default((event.payload.cves | first) | default('N/A')) }}"
