@@ -1,21 +1,32 @@
 ---
-- name: Trigger Windows CVE remediation in AAP on webhook event
+- name: Trigger Windows CVE remediation in AAP on Event Stream event
   hosts: all
-  sources:
-    - ansible.eda.webhook:
-        host: 0.0.0.0
-        port: 5000
 
   rules:
-    - name: Remediate Windows host on incoming CVE webhook
-      condition: event.target_host is defined and event.cve_id is defined
+    - name: Remediate Windows host on incoming Qualys Event Stream payload
+      condition: >-
+        event.payload.host_ip is defined and
+        event.payload.os is defined and
+        event.payload.os is search("(?i)windows") and
+        (
+          event.payload.cve_id is defined or
+          (event.payload.cves is defined and event.payload.cves | length > 0) or
+          (event.payload.kb_ids is defined and event.payload.kb_ids | length > 0) or
+          event.payload.qid is defined
+        )
       action:
         run_job_template:
           name: "Windows CVE Remediation"
           organization: "Default"
-          limit: "{{ event.target_host }}"
           job_args:
+            limit: "{{ event.payload.host_ip }}"
             extra_vars:
-              triggered_cve: "{{ event.cve_id }}"
-              triggered_qid: "{{ event.qid | default('N/A') }}"
-              qualys_host_ip: "{{ event.host_ip | default(event.target_host) }}"
+              target_host: "{{ event.payload.host_ip }}"
+              qualys_host_ip: "{{ event.payload.host_ip }}"
+              windows_os: "{{ event.payload.os }}"
+              triggered_qid: "{{ event.payload.qid | default('N/A') }}"
+              triggered_cve: "{{ event.payload.cve_id | default((event.payload.cves | first) | default('N/A')) }}"
+              triggered_cves: "{{ event.payload.cves | default([]) }}"
+              kb_id: "{{ event.payload.kb_id | default((event.payload.kb_ids | first) | default('')) }}"
+              kb_ids: "{{ event.payload.kb_ids | default([]) }}"
+              severity: "{{ event.payload.severity | default('') }}"
