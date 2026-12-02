@@ -8,16 +8,7 @@
 
   rules:
     - name: Remediate Windows host on incoming CVE webhook
-      condition: >-
-        (event.payload.host_ip is defined or event.payload.target_host is defined or event.target_host is defined) and
-        (
-          event.payload.cve_id is defined or
-          event.cve_id is defined or
-          (event.payload.cves is defined and event.payload.cves | length > 0) or
-          (event.payload.kb_ids is defined and event.payload.kb_ids | length > 0) or
-          event.payload.qid is defined or
-          event.qid is defined
-        )
+      condition: (event.payload.host_ip is defined or event.payload.target_host is defined or event.target_host is defined) and (event.payload.cve_id is defined or event.cve_id is defined or event.payload.cves is defined or event.payload.kb_ids is defined or event.payload.qid is defined or event.qid is defined)
       action:
         run_job_template:
           name: "Windows CVE Remediation"
