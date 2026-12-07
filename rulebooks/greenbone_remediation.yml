@@ -1,0 +1,24 @@
+---
+- name: Remediate vulnerabilities reported by Greenbone OpenVAS
+  hosts: all
+  sources:
+    - name: greenbone_event_stream
+      ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+
+  rules:
+    - name: Trigger Windows remediation on Medium/High Greenbone findings
+      condition: >-
+        event.payload.source == "greenbone-openvas" and
+        event.payload.finding_count > 0
+      action:
+        run_job_template:
+          name: Windows CVE Remediation
+          organization: Default
+          job_args:
+            limit: "{{ event.payload.target_hosts | join(',') }}"
+            extra_vars:
+              greenbone_report_id: "{{ event.payload.report_id }}"
+              greenbone_task_name: "{{ event.payload.task_name }}"
+              greenbone_findings: "{{ event.payload.findings }}"
