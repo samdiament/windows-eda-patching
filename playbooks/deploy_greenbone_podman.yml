@@ -1,0 +1,95 @@
+---
+- name: Deploy Greenbone Community Edition on RHEL using Podman
+  hosts: all
+  become: true
+  vars:
+    greenbone_dir: /opt/greenbone-community-edition
+    greenbone_admin_user: admin
+    greenbone_admin_password: "{{ greenbone_admin_password | default('') }}"
+
+  tasks:
+    - name: Ensure greenbone_admin_password was provided via Survey, Custom Credential, or Vault
+      ansible.builtin.assert:
+        that:
+          - greenbone_admin_password | length > 0
+        fail_msg: >-
+          Set 'greenbone_admin_password' via an AAP Job Template Password Survey / Custom Credential,
+          or attach a Vault credential providing 'vault_greenbone_admin_password'.
+
+    - name: Install Podman and Python pip on RHEL
+      ansible.builtin.dnf:
+        name:
+          - podman
+          - podman-plugins
+          - python3-pip
+        state: present
+
+    - name: Install podman-compose
+      ansible.builtin.pip:
+        name: podman-compose
+        state: present
+
+    - name: Enable and start rootful Podman API socket
+      ansible.builtin.systemd:
+        name: podman.socket
+        enabled: true
+        state: started
+
+    - name: Ensure ip_tables kernel module is loaded for container networking
+      ansible.builtin.command:
+        cmd: modprobe ip_tables
+      changed_when: false
+      failed_when: false
+
+    - name: Create Greenbone deployment directory
+      ansible.builtin.file:
+        path: "{{ greenbone_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Download official Greenbone Community compose.yaml
+      ansible.builtin.get_url:
+        url: https://greenbone.github.io/docs/latest/_static/compose.yaml
+        dest: "{{ greenbone_dir }}/compose.yaml"
+        mode: "0644"
+
+    - name: Verify gsad remains bound to 127.0.0.1:9392 for SSM/SSH tunnel access
+      ansible.builtin.lineinfile:
+        path: "{{ greenbone_dir }}/compose.yaml"
+        regexp: '^\s*-\s*127\.0\.0\.1:9392:80'
+        line: '      - 127.0.0.1:9392:80'
+        state: present
+      check_mode: true
+
+    - name: Pull Greenbone container images with Podman
+      ansible.builtin.command:
+        cmd: podman-compose -f {{ greenbone_dir }}/compose.yaml pull
+        chdir: "{{ greenbone_dir }}"
+      environment:
+        DOCKER_HOST: unix:///run/podman/podman.sock
+      changed_when: true
+
+    - name: Start Greenbone Community containers in background
+      ansible.builtin.command:
+        cmd: podman-compose -f {{ greenbone_dir }}/compose.yaml up -d
+        chdir: "{{ greenbone_dir }}"
+      environment:
+        DOCKER_HOST: unix:///run/podman/podman.sock
+      changed_when: true
+
+    - name: Wait for gvmd container to be running before setting admin password
+      ansible.builtin.command:
+        cmd: podman ps --filter "name=gvmd" --filter "status=running" --format "{{ '{{.Names}}' }}"
+      register: gvmd_running
+      retries: 12
+      delay: 10
+      until: gvmd_running.stdout | length > 0
+      changed_when: false
+
+    - name: Set Greenbone admin user password
+      ansible.builtin.command:
+        cmd: >-
+          podman exec -u gvmd {{ gvmd_running.stdout_lines[0] }}
+          gvmd --user={{ greenbone_admin_user }} --new-password={{ greenbone_admin_password }}
+      no_log: true
+      changed_when: true
