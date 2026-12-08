@@ -1,0 +1,78 @@
+---
+- name: Remediate Windows vulnerabilities reported by Greenbone OpenVAS
+  hosts: all
+  gather_facts: true
+
+  vars:
+    # Default fallback if run manually outside of EDA
+    greenbone_report_id: "manual-run"
+    greenbone_task_name: "Manual Invocation"
+    greenbone_findings: []
+    # Optional: set to true to install ONLY the specific KBs matched in greenbone_findings
+    strict_kb_filter: "{{ strict_kb_filter_from_job_template | default(true, true) | bool }}"
+
+  tasks:
+    - name: Summarize incoming Greenbone findings for this host
+      ansible.builtin.set_fact:
+        host_findings: >-
+          {{
+            greenbone_findings
+            | selectattr('target_host', 'equalto', inventory_hostname)
+            | list
+          }}
+
+    - name: Extract referenced Microsoft KB numbers and CVEs from findings
+      ansible.builtin.set_fact:
+        detected_kbs: >-
+          {{
+            (host_findings | map(attribute='name') | join(' ') + ' ' +
+             host_findings | map(attribute='solution') | join(' '))
+            | regex_findall('KB\d{6,8}')
+            | unique
+          }}
+        detected_cves: >-
+          {{
+            host_findings
+            | map(attribute='cves')
+            | flatten
+            | unique
+          }}
+
+    - name: Display Greenbone remediation context
+      ansible.builtin.debug:
+        msg:
+          - "Report ID: {{ greenbone_report_id }} (Task: {{ greenbone_task_name }})"
+          - "Matched findings for {{ inventory_hostname }}: {{ host_findings | length }}"
+          - "Referenced CVEs: {{ detected_cves | default(['None'], true) | join(', ') }}"
+          - "Referenced KBs: {{ detected_kbs | default(['None'], true) | join(', ') }}"
+
+    - name: Install missing Windows Security and Critical Updates (all applicable)
+      ansible.windows.win_updates:
+        category_names:
+          - CriticalUpdates
+          - SecurityUpdates
+          - UpdateRollups
+        state: installed
+        reboot: true
+        reboot_timeout: 1800
+      register: win_update_result
+      when: not (strict_kb_filter | bool)
+
+    - name: Install only specific KBs referenced in Greenbone findings
+      ansible.windows.win_updates:
+        category_names:
+          - CriticalUpdates
+          - SecurityUpdates
+          - UpdateRollups
+        accept_list: "{{ detected_kbs }}"
+        state: installed
+        reboot: true
+        reboot_timeout: 1800
+      register: win_update_strict_result
+      when:
+        - strict_kb_filter | bool
+        - detected_kbs | length > 0
+
+    - name: Report installed updates summary
+      ansible.builtin.debug:
+        var: win_update_result | default(win_update_strict_result)
